@@ -1,0 +1,192 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file           : main.c
+  * @brief          : Notepad over UART + EEPROM MCP79411 + OLED
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+/* Includes ------------------------------------------------------------------*/
+#include "main.h"
+
+/* USER CODE BEGIN Includes */
+#include "oled.h"
+#include "fonts.h"
+#include "eeprom_mcp79411.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+/* USER CODE END Includes */
+
+/* Private variables ---------------------------------------------------------*/
+I2C_HandleTypeDef hi2c1;
+UART_HandleTypeDef huart6;
+
+/* USER CODE BEGIN PV */
+#define LINE_MAX  128
+static char     s_line[LINE_MAX];
+static uint8_t  s_line_len   = 0;
+static uint8_t  s_active_segment = 0;
+static uint8_t  s_segment_data[EEPROM_SEGMENT_SIZE];
+/* USER CODE END PV */
+
+/* Private function prototypes -----------------------------------------------*/
+void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_I2C1_Init(void);
+static void MX_USART6_UART_Init(void);
+
+/* USER CODE BEGIN 0 */
+
+static void uart_send(const char *s)
+{
+    HAL_UART_Transmit(&huart6, (uint8_t*)s, strlen(s), 100);
+}
+
+static void oled_show_segment(uint8_t seg)
+{
+    char line[8];
+    oled_Fill(Black);
+    oled_SetCursor(0, 0);
+    snprintf(line, sizeof(line), "SEG %u", (unsigned)seg);
+    oled_WriteString(line, Font_11x18, White);
+
+    for (int row = 0; row < 2; row++) {
+        oled_SetCursor(0, 22 + row * 14);
+        for (int i = 0; i < 8; i++) {
+            snprintf(line, sizeof(line), "%02X ", s_segment_data[row * 8 + i]);
+            oled_WriteString(line, Font_7x10, White);
+        }
+    }
+    oled_UpdateScreen();
+}
+
+static void send_segment_hex(uint8_t seg)
+{
+    char buf[64];
+    snprintf(buf, sizeof(buf), "SEG %u: ", (unsigned)seg);
+    uart_send(buf);
+    for (int i = 0; i < EEPROM_SEGMENT_SIZE; i++) {
+        snprintf(buf, sizeof(buf), "%02X ", s_segment_data[i]);
+        uart_send(buf);
+    }
+    uart_send("\n");
+}
+
+static int hex_char_to_val(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+static void process_command(const char *cmd)
+{
+    if (strcmp(cmd, "PING") == 0) {
+        uart_send("PONG\n");
+    }
+    else if (strncmp(cmd, "READ ", 5) == 0) {
+        uint8_t seg = (uint8_t)atoi(cmd + 5);
+        if (seg < EEPROM_SEGMENT_COUNT &&
+            eeprom_read_segment(&hi2c1, seg, s_segment_data)) {
+            s_active_segment = seg;
+            oled_show_segment(seg);
+            send_segment_hex(seg);
+        } else {
+            uart_send("ERR\n");
+        }
+    }
+    else if (strncmp(cmd, "WRITE ", 6) == 0) {
+        uint8_t seg;
+        char hex[33] = {0};
+        if (sscanf(cmd + 6, "%hhu %32s", &seg, hex) == 2 &&
+            seg < EEPROM_SEGMENT_COUNT && strlen(hex) == 32) {
+            uint8_t data[16];
+            int ok = 1;
+            for (int i = 0; i < 16; i++) {
+                int hi = hex_char_to_val(hex[i*2]);
+                int lo = hex_char_to_val(hex[i*2 + 1]);
+                if (hi < 0 || lo < 0) { ok = 0; break; }
+                data[i] = (uint8_t)((hi << 4) | lo);
+            }
+            if (ok && eeprom_write_segment(&hi2c1, seg, data)) {
+                memcpy(s_segment_data, data, EEPROM_SEGMENT_SIZE);
+                s_active_segment = seg;
+                oled_show_segment(seg);
+                send_segment_hex(seg);
+            } else {
+                uart_send("ERR\n");
+            }
+        } else {
+            uart_send("ERR\n");
+        }
+    }
+    else if (strncmp(cmd, "ERASE ", 6) == 0) {
+        uint8_t seg = (uint8_t)atoi(cmd + 6);
+        if (seg < EEPROM_SEGMENT_COUNT &&
+            eeprom_erase_segment(&hi2c1, seg)) {
+            memset(s_segment_data, 0xFF, EEPROM_SEGMENT_SIZE);
+            s_active_segment = seg;
+            oled_show_segment(seg);
+            send_segment_hex(seg);
+        } else {
+            uart_send("ERR\n");
+        }
+    }
+    else {
+        uart_send("ERR unknown\n");
+    }
+}
+/* USER CODE END 0 */
+
+int main(void)
+{
+  HAL_Init();
+  SystemClock_Config();
+  MX_GPIO_Init();
+  MX_I2C1_Init();
+  MX_USART6_UART_Init();
+
+  /* USER CODE BEGIN 2 */
+    HAL_Delay(300);
+
+    // 1. Инициализация дисплея
+    oled_Init();
+
+    // 2. Проверка EEPROM
+    if (!eeprom_init(&hi2c1)) {
+        oled_Fill(Black);
+        oled_SetCursor(0, 0);
+        oled_WriteString("EEPROM ERR", Font_11x18, White);
+        oled_UpdateScreen();
+        // продолжаем — можно будет попробовать позже
+    } else {
+        eeprom_read_segment(&hi2c1, 0, s_segment_data);
+        oled_show_segment(0);
+    }
+  /* USER CODE END 2 */
+
+  /* USER CODE BEGIN WHILE */
+  while (1)
+  {
+      uint8_t b;
+      if (HAL_UART_Receive(&huart6, &b, 1, 0) == HAL_OK)
+      {
+          if (b == '\n' || b == '\r')
+          {
+              if (s_line_len > 0)
+              {
+                  s_line[s_line_len] = '\0';
+                  process_command(s_line);
+                  s_line_len = 0;
+              }
+          }
+          else if (s_line_len < LINE_MAX - 1)
+          {
+              s_line[s_line_len++] = (char)b;
+          }
+      }
+  }
+  /* USER CODE END WHILE */
+}
