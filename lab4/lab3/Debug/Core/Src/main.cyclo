@@ -1,0 +1,11 @@
+../Core/Src/main.c:71:13:uart_send	1
+../Core/Src/main.c:75:13:oled_show_segment	2
+../Core/Src/main.c:98:13:send_segment_hex	2
+../Core/Src/main.c:109:12:hex_nibble	7
+../Core/Src/main.c:117:13:process_command	19
+../Core/Src/main.c:201:5:main	7
+../Core/Src/main.c:276:6:SystemClock_Config	3
+../Core/Src/main.c:318:13:MX_I2C1_Init	4
+../Core/Src/main.c:366:13:MX_USART6_UART_Init	2
+../Core/Src/main.c:399:13:MX_GPIO_Init	1
+../Core/Src/main.c:424:6:Error_Handler	1
