@@ -1,0 +1,77 @@
+#include "app.h"
+#include "main.h"
+#include "cmsis_os.h"
+#include "oled.h"
+#include "fonts.h"
+
+extern osMutexId i2cMutexHandle;
+
+/* число -> строка без snprintf (экономит стек) */
+static void u32_to_str(uint32_t v, char *out, uint8_t min_digits)
+{
+    char tmp[11];
+    int n = 0;
+    do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+    while (n < min_digits) tmp[n++] = '0';
+    for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    out[n] = '\0';
+}
+
+/* ---------------- Задача дисплея: счётчик + FPS ---------------- */
+#include "app.h"
+#include "main.h"
+#include "cmsis_os.h"
+#include "oled.h"
+#include "fonts.h"
+#include <stdio.h>
+
+extern osMutexId i2cMutexHandle;
+extern UART_HandleTypeDef huart6;
+
+
+void App_DisplayTask(void)
+{
+    HAL_UART_Transmit(&huart6, (uint8_t*)"Display Task Started\r\n", 22, 100);
+
+    char s[16];
+    uint32_t counter = 0;
+
+    // Инициализация дисплея
+    oled_Init();
+
+    // Ждем немного, чтобы шина успокоилась
+    osDelay(100);
+
+    for (;;) {
+        HAL_UART_Transmit(&huart6, (uint8_t*)"Display Task Started\r\n", 22, 100);
+        oled_Fill(Black);
+
+        // Выводим счетчик 0..99
+        snprintf(s, sizeof(s), "CNT: %02lu", (unsigned long)counter);
+        oled_SetCursor(0, 0);
+        oled_WriteString(s, Font_11x18, White);
+
+        // Рисуем FPS (заглушка для наглядности, можно убрать)
+        oled_SetCursor(0, 22);
+        oled_WriteString("FPS: 25", Font_7x10, White);
+
+        // Захватываем мьютекс только на время передачи по I2C
+        if (osMutexWait(i2cMutexHandle, osWaitForever) == osOK) {
+            oled_UpdateScreen();
+            osMutexRelease(i2cMutexHandle);
+        }
+
+        counter = (counter + 1) % 100;
+
+        // Задержка ~40 мс = 25 FPS
+        osDelay(40);
+    }
+}
+
+/* ---------------- Вторая задача: пока заглушка ---------------- */
+void App_UartTask(void)
+{
+    for (;;) {
+        osDelay(100);
+    }
+}

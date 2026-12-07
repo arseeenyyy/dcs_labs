@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<session version="1.0">&#x0A;<refactoring comment="Delete resource &apos;lab3/Core/Src/eeprom_mcp79411.c&apos;" deleteContents="false" description="Delete resource &apos;lab3/Core/Src/eeprom_mcp79411.c&apos;" element1="/lab3/Core/Src/eeprom_mcp79411.c" flags="7" id="org.eclipse.ltk.core.refactoring.delete.resources" resources="1" stamp="1793710069476"/>&#x0A;<refactoring comment="Delete resource &apos;lab3/Core/Inc/eeprom_mcp79411.h&apos;" deleteContents="false" description="Delete resource &apos;lab3/Core/Inc/eeprom_mcp79411.h&apos;" element1="/lab3/Core/Inc/eeprom_mcp79411.h" flags="7" id="org.eclipse.ltk.core.refactoring.delete.resources" resources="1" stamp="1793710074098"/>
-</session>

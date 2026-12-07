@@ -1,0 +1,44 @@
+#include "app.h"
+#include "main.h"
+#include "cmsis_os.h"
+#include "oled.h"
+#include "fonts.h"
+#include <stdio.h>
+
+extern osMutexId i2cMutexHandle;
+
+void App_DisplayTask(void)
+{
+    char s[16];
+    uint32_t counter = 0;
+
+    // Инициализация дисплея
+    oled_Init();
+
+    // Ждем немного, чтобы шина успокоилась
+    osDelay(100);
+
+    for (;;) {
+        oled_Fill(Black);
+
+        // Выводим счетчик 0..99
+        snprintf(s, sizeof(s), "CNT: %02lu", (unsigned long)counter);
+        oled_SetCursor(0, 0);
+        oled_WriteString(s, Font_11x18, White);
+
+        // Рисуем FPS (заглушка для наглядности, можно убрать)
+        oled_SetCursor(0, 22);
+        oled_WriteString("FPS: 25", Font_7x10, White);
+
+        // Захватываем мьютекс только на время передачи по I2C
+        if (osMutexWait(i2cMutexHandle, osWaitForever) == osOK) {
+            oled_UpdateScreen();
+            osMutexRelease(i2cMutexHandle);
+        }
+
+        counter = (counter + 1) % 100;
+
+        // Задержка ~40 мс = 25 FPS
+        osDelay(40);
+    }
+}

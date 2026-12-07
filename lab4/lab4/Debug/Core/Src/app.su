@@ -1,0 +1,12 @@
+../Core/Src/app.c:23:6:HAL_UART_RxCpltCallback	16	static
+../Core/Src/app.c:31:6:HAL_UART_ErrorCallback	24	static
+../Core/Src/app.c:39:13:uart_send	16	static
+../Core/Src/app.c:44:12:hex_nibble	16	static
+../Core/Src/app.c:52:13:publish_segment	24	static
+../Core/Src/app.c:60:13:send_segment_hex	88	static
+../Core/Src/app.c:78:20:parse_uint	24	static
+../Core/Src/app.c:91:13:process_command	56	static
+../Core/Src/app.c:151:13:oled_hw_reset	24	static
+../Core/Src/app.c:163:13:render_frame	64	static
+../Core/Src/app.c:213:6:App_DisplayTask	56	static
+../Core/Src/app.c:256:6:App_UartTask	88	static

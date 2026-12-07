@@ -1,0 +1,9 @@
+../Core/Src/main.c:77:5:main	1
+../Core/Src/main.c:167:6:SystemClock_Config	3
+../Core/Src/main.c:209:13:MX_I2C1_Init	4
+../Core/Src/main.c:257:13:MX_USART6_UART_Init	2
+../Core/Src/main.c:290:13:MX_GPIO_Init	1
+../Core/Src/main.c:318:6:StartDisplayTask	1
+../Core/Src/main.c:332:6:StartUartTask	1
+../Core/Src/main.c:347:6:HAL_TIM_PeriodElapsedCallback	2
+../Core/Src/main.c:365:6:Error_Handler	1

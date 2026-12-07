@@ -1,0 +1,169 @@
+#include "app.h"
+#include "main.h"
+#include "cmsis_os.h"
+#include "oled.h"
+#include "fonts.h"
+#include <stdio.h>
+#include <string.h>
+
+extern I2C_HandleTypeDef hi2c1;
+extern UART_HandleTypeDef huart6;
+extern osMutexId i2cMutexHandle;
+
+/* Диагностические переменные */
+volatile uint16_t g_addr = 0;
+volatile uint32_t g_errors = 0;
+volatile uint32_t g_i2c_err_code = 0;
+
+static void print_diag(const char *msg)
+{
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%s addr=0x%02X, err=%lu, code=0x%08lX\r\n",
+             msg, (unsigned)g_addr, (unsigned long)g_errors, (unsigned long)g_i2c_err_code);
+    HAL_UART_Transmit(&huart6, (uint8_t*)buf, strlen(buf), 100);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Восстановление шины I2C (Bus Recovery)                            */
+/* ------------------------------------------------------------------ */
+static void i2c_bus_recover(void)
+{
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+    GPIO_InitStruct.Pin = GPIO_PIN_8 | GPIO_PIN_9; // PB8=SCL, PB9=SDA
+    GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
+    GPIO_InitStruct.Pull = GPIO_PULLUP;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8 | GPIO_PIN_9, GPIO_PIN_SET);
+
+    // Проверяем, не прижата ли SDA
+    if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_9) == GPIO_PIN_RESET) {
+        for (int i = 0; i < 9; i++) {
+            HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET);
+            HAL_Delay(1);
+            HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET);
+            HAL_Delay(1);
+            if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_9) == GPIO_PIN_SET) break;
+        }
+        // STOP sequence
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET);
+        HAL_Delay(1);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_RESET);
+        HAL_Delay(1);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET);
+        HAL_Delay(1);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_SET);
+    }
+
+    // Возвращаем пины в режим I2C (AF4)
+    GPIO_InitStruct.Mode = GPIO_MODE_AF_OD;
+    GPIO_InitStruct.Alternate = GPIO_AF4_I2C1;
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Аппаратный сброс OLED через PCA9538                               */
+/* ------------------------------------------------------------------ */
+static void oled_hw_reset(void)
+{
+    uint8_t buf[2];
+    uint8_t pca_addr = 0xE0; // 8-битный адрес PCA9538
+
+    // Конфигурация: бит 0 - выход (0xFE)
+    buf[0] = 0x03; buf[1] = 0xFE;
+    if (HAL_I2C_Master_Transmit(&hi2c1, pca_addr, buf, 2, 100) != HAL_OK) g_errors++;
+
+    // RES# = 1
+    buf[0] = 0x01; buf[1] = 0x01;
+    if (HAL_I2C_Master_Transmit(&hi2c1, pca_addr, buf, 2, 100) != HAL_OK) g_errors++;
+    HAL_Delay(1);
+
+    // RES# = 0 (импульс сброса)
+    buf[0] = 0x01; buf[1] = 0x00;
+    if (HAL_I2C_Master_Transmit(&hi2c1, pca_addr, buf, 2, 100) != HAL_OK) g_errors++;
+    HAL_Delay(1);
+
+    // RES# = 1 (включение)
+    buf[0] = 0x01; buf[1] = 0x01;
+    if (HAL_I2C_Master_Transmit(&hi2c1, pca_addr, buf, 2, 100) != HAL_OK) g_errors++;
+    HAL_Delay(10);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Задача дисплея                                                    */
+/* ------------------------------------------------------------------ */
+void App_DisplayTask(void)
+{
+    char s[20];
+    uint32_t counter = 0;
+
+    osDelay(500); // Ждем стабилизации питания
+
+    /* ПРИНУДИТЕЛЬНОЕ ВОССТАНОВЛЕНИЕ ШИНЫ */
+    i2c_bus_recover();
+
+    /* ПЕРЕИНИЦИАЛИЗАЦИЯ I2C НА 400 КГЦ ДЛЯ 20+ FPS */
+    HAL_I2C_DeInit(&hi2c1);
+    osDelay(10);
+    hi2c1.Instance = I2C1;
+    hi2c1.Init.ClockSpeed = 400000; // Fast Mode
+    hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+    hi2c1.Init.OwnAddress1 = 0;
+    hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+    hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+    hi2c1.Init.OwnAddress2 = 0;
+    hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+    hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+    HAL_I2C_Init(&hi2c1);
+
+    HAL_UART_Transmit(&huart6, (uint8_t*)"HW RESET...\r\n", 13, 100);
+    oled_hw_reset(); // Аппаратный сброс дисплея
+
+    HAL_UART_Transmit(&huart6, (uint8_t*)"SEARCHING...\r\n", 14, 100);
+
+    // Ищем дисплей
+    if (HAL_I2C_IsDeviceReady(&hi2c1, 0x78, 5, 1000) == HAL_OK)      g_addr = 0x78;
+    else if (HAL_I2C_IsDeviceReady(&hi2c1, 0x7A, 5, 1000) == HAL_OK) g_addr = 0x7A;
+
+    print_diag("DIAG");
+
+    if (g_addr == 0) {
+        g_i2c_err_code = HAL_I2C_GetError(&hi2c1);
+        print_diag("FATAL");
+        for (;;) osDelay(1000);
+    }
+
+    HAL_UART_Transmit(&huart6, (uint8_t*)"INIT SSD1306...\r\n", 18, 100);
+    oled_Init();
+    HAL_UART_Transmit(&huart6, (uint8_t*)"INIT DONE!\r\n", 12, 100);
+
+    for (;;) {
+        oled_Fill(Black);
+
+        // Выводим счетчик
+        snprintf(s, sizeof(s), "CNT:%02lu", (unsigned long)counter);
+        oled_SetCursor(0, 0);
+        oled_WriteString(s, Font_11x18, White);
+
+        // Выводим строку
+        oled_SetCursor(0, 24);
+        oled_WriteString("HELLO RTOS", Font_7x10, White);
+
+        // Захватываем мьютекс для обновления
+        if (osMutexWait(i2cMutexHandle, 1000) == osOK) {
+            oled_UpdateScreen();
+            osMutexRelease(i2cMutexHandle);
+        } else {
+            HAL_UART_Transmit(&huart6, (uint8_t*)"MUTEX TIMEOUT\r\n", 15, 100);
+        }
+
+        counter = (counter + 1) % 100;
+        osDelay(40); // ~25 FPS
+    }
+}
+
+void App_UartTask(void)
+{
+    for (;;) osDelay(100);
+}

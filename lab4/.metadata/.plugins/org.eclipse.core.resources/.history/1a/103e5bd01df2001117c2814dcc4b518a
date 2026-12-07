@@ -1,0 +1,65 @@
+#include "app.h"
+#include "main.h"
+#include "cmsis_os.h"
+#include "oled.h"
+#include "fonts.h"
+#include <stdio.h>
+
+extern osMutexId i2cMutexHandle;
+extern UART_HandleTypeDef huart6;
+
+void App_DisplayTask(void)
+{
+    char s[20];
+    uint32_t counter = 0;
+
+    // ДИАГНОСТИКА: Сообщаем, что задача стартовала
+    HAL_UART_Transmit(&huart6, (uint8_t*)"DISPLAY TASK START\r\n", 20, 100);
+
+    // Даем время периферии стабилизироваться
+    osDelay(500);
+
+    // Если oled_Init висит, мы это увидим по отсутствию следующего сообщения
+    HAL_UART_Transmit(&huart6, (uint8_t*)"INIT OLED...\r\n", 14, 100);
+    oled_Init();
+    HAL_UART_Transmit(&huart6, (uint8_t*)"OLED INIT OK\r\n", 14, 100);
+
+    // Первая очистка экрана
+    oled_Fill(Black);
+    oled_UpdateScreen();
+
+    for (;;) {
+        oled_Fill(Black);
+
+        // Выводим счетчик
+        snprintf(s, sizeof(s), "CNT: %02lu", (unsigned long)counter);
+        oled_SetCursor(0, 0);
+        oled_WriteString(s, Font_11x18, White);
+
+        // Выводим строку
+        oled_SetCursor(0, 24);
+        oled_WriteString("HELLO RTOS", Font_7x10, White);
+
+        // Захватываем мьютекс для обновления
+        if (osMutexWait(i2cMutexHandle, 1000) == osOK) {
+            oled_UpdateScreen();
+            osMutexRelease(i2cMutexHandle);
+        } else {
+            // Если мьютекс не удалось взять, сообщаем об этом
+            HAL_UART_Transmit(&huart6, (uint8_t*)"MUTEX TIMEOUT\r\n", 15, 100);
+        }
+
+        counter = (counter + 1) % 100;
+
+        // Обновляем экран 10 раз в секунду (100 мс)
+        osDelay(100);
+    }
+}
+
+void App_UartTask(void)
+{
+    for (;;) {
+        // Просто спим, чтобы не мешать дисплею
+        osDelay(100);
+    }
+}

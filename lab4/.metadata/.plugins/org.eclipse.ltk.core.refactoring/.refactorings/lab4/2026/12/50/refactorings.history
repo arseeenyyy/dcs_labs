@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<session version="1.0">
+<refactoring comment="Rename resource &apos;lab4/Core/Src/eeprom_mcp79411.h&apos; to &apos;eeprom_mcp79411.c&apos;" description="Rename resource &apos;eeprom_mcp79411.h&apos;" flags="7" id="org.eclipse.ltk.core.refactoring.rename.resource" input="Core/Src/eeprom_mcp79411.h" name="eeprom_mcp79411.c" stamp="1796564995759" updateReferences="true"/>
+</session>

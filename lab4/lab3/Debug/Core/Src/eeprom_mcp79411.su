@@ -1,4 +1,0 @@
-../Core/Src/eeprom_mcp79411.c:6:9:eeprom_init	16	static
-../Core/Src/eeprom_mcp79411.c:10:9:eeprom_read_segment	48	static
-../Core/Src/eeprom_mcp79411.c:18:9:eeprom_write_segment	56	static
-../Core/Src/eeprom_mcp79411.c:34:9:eeprom_erase_segment	32	static
